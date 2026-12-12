@@ -47,6 +47,11 @@ all.log
 all.err.log
 work_audit*.log
 soak*.log
+credit.log
+credit.err.log
+# throwaway probes kept next to the project while debugging
+/_*.mjs
+/_*.mts
 
 # local key store (real keys live on the server's disk)
 /data/
