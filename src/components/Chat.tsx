@@ -750,7 +750,15 @@ export default function Chat({ accessKey, onLogout }: { accessKey: string; onLog
                 return (
                   <div key={key} className="group flex gap-3 a-bubble">
                     <Avatar size={28} animated={false} className="mt-0.5" />
-                    <div className="min-w-0 flex-1">
+                    {/*
+                      The reply sits on its own soft panel rather than floating in
+                      the page. Text alone over a watermark reads as loose; a block
+                      gives it an edge and separates one answer from the next.
+                    */}
+                    <div
+                      className="min-w-0 flex-1 rounded-2xl rounded-tl-md px-4 py-3"
+                      style={{ background: "var(--surface)", border: "1px solid var(--line)" }}
+                    >
                       <div className="mb-1 flex items-center gap-2">
                         <span className="text-[11px] font-semibold" style={{ color: "var(--brown-2)" }}>AEZA</span>
                         <span className="text-[10px]" style={{ color: "var(--ink-faint)" }}>{time(m.at)}</span>
