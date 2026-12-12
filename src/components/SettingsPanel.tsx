@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import { DEFAULTS, POWER_PRESETS, type Power, type Settings } from "@/lib/settings";
 
 interface Props {
@@ -126,7 +125,6 @@ function Choice<T extends string>({
 }
 
 export default function SettingsPanel({ open, settings, onChange, onReset, onClearChats, onClose }: Props) {
-  const [advanced, setAdvanced] = useState(false);
   if (!open) return null;
   const preset = POWER_PRESETS[settings.power];
 
@@ -223,42 +221,6 @@ export default function SettingsPanel({ open, settings, onChange, onReset, onCle
                 ]}
               />
             </div>
-          </Section>
-
-          {/* ---------- advanced ---------- */}
-          <Section title="Advanced">
-            <button
-              onClick={() => setAdvanced((a) => !a)}
-              className="flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-[12.5px] transition"
-              style={{ background: "var(--bg-2)", border: "1px solid var(--line)", color: "var(--ink-soft)" }}
-            >
-              <span>Engine details</span>
-              <svg
-                width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"
-                className="transition-transform"
-                style={{ transform: advanced ? "rotate(180deg)" : "none" }}
-              >
-                <path d="m6 9 6 6 6-6" />
-              </svg>
-            </button>
-            {advanced && (
-              <dl
-                className="mt-2 space-y-1.5 rounded-xl px-3.5 py-3 text-[11.5px] a-pop"
-                style={{ background: "var(--bg-2)", border: "1px solid var(--line)" }}
-              >
-                {[
-                  ["Provider", "Sandbase.ai"],
-                  ["Endpoint", "OpenAI-compatible /chat/completions"],
-                  ["Text model", "deepseek/deepseek-chat"],
-                  ["Vision model", "deepseek-v4-flash-vision"],
-                ].map(([k, v]) => (
-                  <div key={k} className="flex justify-between gap-3">
-                    <dt style={{ color: "var(--ink-faint)" }}>{k}</dt>
-                    <dd className="text-right tabular-nums" style={{ color: "var(--ink-soft)" }}>{v}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
           </Section>
 
           {/* ---------- data ---------- */}

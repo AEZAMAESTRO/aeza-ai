@@ -351,8 +351,13 @@ async function openTicket(interaction, kind) {
 
   await interaction.deferReply({ ephemeral: true });
 
+  /*
+   * The name is truncated to 100 chars and a long username may itself be cut,
+   * so compare a bounded prefix rather than the whole string.
+   */
+  const tag = interaction.user.username.slice(0, 40);
   const existing = guild.channels.cache.find(
-    (c) => c.isThread?.() && c.name.includes(interaction.user.username) && !c.archived
+    (c) => c.isThread?.() && c.name.includes(tag) && !c.archived
   );
   if (existing) {
     return interaction.editReply({ content: `You already have one open: <#${existing.id}>` });
@@ -362,13 +367,30 @@ async function openTicket(interaction, kind) {
     name: `${meta.emoji} ${meta.label} · ${interaction.user.username}`.slice(0, 100),
     type: ChannelType.PrivateThread,
     invitable: false,
+    /* Fire-and-forget card; a deleted parent must not orphan the thread. */
+    autoArchiveDuration: 10080,
     reason: `${meta.label} opened by ${interaction.user.tag}`,
   });
 
   await thread.members.add(interaction.user.id);
+  /*
+   * Thread members are USERS, not roles.
+   *
+   * `thread.members.add(roleId)` returns 404 "Unknown User" — the role id is
+   * not a user id — and the old `.catch(() => {})` hid it, so staff were never
+   * actually in the thread and could not see the ticket. Resolve each staff
+   * role to the members who hold it and add those ids. The role is also kept in
+   * the ping string below so it still shows up as a mention.
+   */
+  const seen = new Set([interaction.user.id]);
   for (const name of STAFF_ROLES) {
     const role = guild.roles.cache.find((r) => r.name === name);
-    if (role) await thread.members.add(role.id).catch(() => {});
+    if (!role) continue;
+    for (const member of role.members.values()) {
+      if (seen.has(member.id)) continue;
+      seen.add(member.id);
+      await thread.members.add(member.id).catch(() => {});
+    }
   }
 
   const supportRole = guild.roles.cache.find((r) => r.name === "Support");
@@ -695,8 +717,19 @@ async function sendWelcomeCard(member) {
   if (!target) return;
   try {
     const { buildWelcomeCard } = await import("./welcome-card.mjs");
+    /*
+     * displayAvatarURL always returns a URL (the default is generated from the
+     * user id), but a member who never set one can still 404. Fetch defensively
+     * and let buildWelcomeCard fall back to a monogram.
+     */
     const avatarUrl = member.user.displayAvatarURL({ extension: "png", size: 512 });
-    const avatarPng = Buffer.from(await (await fetch(avatarUrl)).arrayBuffer());
+    let avatarPng = Buffer.alloc(0);
+    try {
+      const res = await fetch(avatarUrl);
+      if (res.ok) avatarPng = Buffer.from(await res.arrayBuffer());
+    } catch {
+      /* monogram fallback */
+    }
     const card = await buildWelcomeCard({
       username: member.user.username,
       avatarPng,

@@ -212,7 +212,10 @@ client.once("clientReady", async () => {
   });
 
   /* ---------------------------------------------------------------- tickets */
-  /* Three quick buttons cover the real cases; the menu holds the rest. */
+  /*
+   * ONE entry point: the select menu. The quick buttons above used to open the
+   * same threads, which read as two ways to do the same thing.
+   */
   await post(guild, "ticket", {
     embeds: [
       new EmbedBuilder()
@@ -220,7 +223,7 @@ client.once("clientReady", async () => {
         .setTitle("Support")
         .setDescription(
           [
-            "Pick a type and a **private thread** opens — only you and staff see it.",
+            "Pick a type below and a **private thread** opens — only you and staff see it.",
             "",
             "**💎 Refill** — out of A$, or your balance looks wrong",
             "**🔑 Buy** — purchase a key",
@@ -234,14 +237,9 @@ client.once("clientReady", async () => {
     ],
     components: [
       new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId("ticket:refill").setLabel("Refill").setEmoji("💎").setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId("ticket:buy").setLabel("Buy a key").setEmoji("🔑").setStyle(ButtonStyle.Primary),
-        new ButtonBuilder().setCustomId("ticket:report").setLabel("Report").setEmoji("🚩").setStyle(ButtonStyle.Secondary)
-      ),
-      new ActionRowBuilder().addComponents(
         new StringSelectMenuBuilder()
           .setCustomId("ticket_open")
-          .setPlaceholder("Something else")
+          .setPlaceholder("Choose what you need")
           .addOptions(TICKET.map((t) => ({ label: t.label, value: t.value, description: t.desc, emoji: t.emoji })))
       ),
     ],

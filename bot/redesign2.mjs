@@ -46,11 +46,20 @@ const MEMBER = [
   "AddReactions",
   "UseExternalEmojis",
   "UseExternalStickers",
-  "AttachFiles",
   "EmbedLinks",
   "CreatePublicThreads",
   "SendMessagesInThreads",
 ];
+
+/*
+ * Images are a paid perk.
+ *
+ * `AttachFiles` is granted to Premium and above only, so Verified members type
+ * and link but cannot post pictures. Discord cannot scope a permission to
+ * "images only", so this gates every attachment — which is the intent: media is
+ * the thing people upgrade for.
+ */
+const UPLOAD = "AttachFiles";
 
 /*
  * Hierarchy, highest first. `sees` describes the audience in plain words so
@@ -62,45 +71,46 @@ const ROLES = [
   {
     name: "Head Moderator",
     color: 0xc08a4c,
-    perms: [...MEMBER, "ManageMessages", "ModerateMembers", "KickMembers", "BanMembers", "ManageThreads", "ViewAuditLog", "MentionEveryone"],
+    perms: [...MEMBER, UPLOAD, "ManageMessages", "ModerateMembers", "KickMembers", "BanMembers", "ManageThreads", "ViewAuditLog", "MentionEveryone"],
     hoist: true, mention: true,
     sees: "all public + staff, can ban and manage staff",
   },
   {
     name: "Moderator",
     color: 0xa8763f,
-    perms: [...MEMBER, "ManageMessages", "ModerateMembers", "KickMembers", "ManageThreads", "ViewAuditLog"],
+    perms: [...MEMBER, UPLOAD, "ManageMessages", "ModerateMembers", "KickMembers", "ManageThreads", "ViewAuditLog"],
     hoist: true, mention: true,
     sees: "all public + staff, can kick and time out",
   },
   {
     name: "Trial Mod",
     color: 0x96683a,
-    perms: [...MEMBER, "ManageMessages", "ModerateMembers"],
+    perms: [...MEMBER, UPLOAD, "ManageMessages", "ModerateMembers"],
     hoist: true, mention: true,
     sees: "all public + staff, can delete and time out",
   },
   {
     name: "Support Lead",
     color: 0x9c6b3c,
-    perms: [...MEMBER, "ManageMessages", "ManageThreads"],
+    perms: [...MEMBER, UPLOAD, "ManageMessages", "ManageThreads"],
     hoist: true, mention: true,
     sees: "all public + staff, runs tickets",
   },
   {
     name: "Support",
     color: 0x8f6135,
-    perms: [...MEMBER, "ManageThreads"],
+    perms: [...MEMBER, UPLOAD, "ManageThreads"],
     hoist: true, mention: true,
     sees: "all public + staff, answers tickets",
   },
-  { name: "Designer", color: 0xb98a52, perms: [...MEMBER], hoist: false, mention: true, sees: "all public, posts art" },
-  { name: "Clipper", color: 0xc9a06a, perms: [...MEMBER], hoist: false, mention: true, sees: "all public, posts clips" },
-  { name: "Booster", color: 0xff9d6b, perms: [...MEMBER, "ChangeNickname"], hoist: true, mention: true, sees: "all public" },
-  { name: "Premium", color: 0xbfa37a, perms: [...MEMBER], hoist: true, mention: true, sees: "all public" },
-  { name: "Verified", color: 0x6b4226, perms: [...MEMBER], hoist: false, mention: false, sees: "all public" },
-  { name: "Muted", color: 0x7d7166, perms: ["ViewChannel", "ReadMessageHistory"], hoist: false, mention: false, sees: "all public, cannot talk" },
-  { name: "Unverified", color: 0x9c8b7c, perms: [], hoist: false, mention: false, sees: "#verify and #rules only" },
+  /* Designer and Clipper post work, so they keep uploads like Premium. */
+  { name: "Designer", color: 0xb98a52, perms: [...MEMBER, UPLOAD], hoist: true, mention: true, sees: "all public, posts art" },
+  { name: "Clipper", color: 0xc9a06a, perms: [...MEMBER, UPLOAD], hoist: true, mention: true, sees: "all public, posts clips" },
+  { name: "Booster", color: 0xff9d6b, perms: [...MEMBER, UPLOAD, "ChangeNickname"], hoist: true, mention: true, sees: "all public, uploads" },
+  { name: "Premium", color: 0xbfa37a, perms: [...MEMBER, UPLOAD], hoist: true, mention: true, sees: "all public, uploads" },
+  { name: "Verified", color: 0x6b4226, perms: [...MEMBER], hoist: true, mention: false, sees: "all public" },
+  { name: "Muted", color: 0x7d7166, perms: ["ViewChannel", "ReadMessageHistory"], hoist: true, mention: false, sees: "all public, cannot talk" },
+  { name: "Unverified", color: 0x9c8b7c, perms: [], hoist: true, mention: false, sees: "#verify and #rules only" },
 ];
 
 const STRUCTURE = [
@@ -324,6 +334,15 @@ client.once("clientReady", async () => {
             add(verified.id, ["ViewChannel"]);
             if (!spec.readonly) add(verified.id, ["SendMessages", "CreatePublicThreads"]);
             if (spec.readonly) add(verified.id, [], ["SendMessages"]);
+            /*
+             * Uploads are decided by ROLE only, never by a channel overwrite.
+             *
+             * Discord unions the permissions of every role a member holds, then
+             * applies channel overwrites on top. A `deny AttachFiles` on
+             * Verified here would also strip the upload right from a Premium
+             * member (who holds Verified too), because the deny comes later in
+             * the merge. Leaving it unmentioned keeps Premium's grant intact.
+             */
             for (const r of staffRoles) add(r.id, ["ViewChannel", "SendMessages"]);
 
             /* Muted loses the right to talk, everywhere. */
