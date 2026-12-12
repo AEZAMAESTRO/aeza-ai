@@ -66,67 +66,68 @@ function createFrameParser() {
 }
 
 /*
- * Collapsible reasoning panel. Streams open while the model is still working,
- * then folds away once the answer starts — readable on demand, quiet otherwise.
+ * Live reasoning panel.
+ *
+ * The thought exists only WHILE the model works: it streams in, then is gone
+ * the moment the answer starts, so the finished reply is clean text with no
+ * leftover panel above it. One small "show thinking" link below the answer
+ * brings it back for anyone who wants to read the reasoning.
  */
-function ThinkingPanel({ text, live, hasAnswer }: { text: string; live: boolean; hasAnswer: boolean }) {
-  /*
-   * Open while reasoning, fold away the moment the answer starts. Derived from
-   * props via a "previous value" comparison instead of setState-in-effect,
-   * which React 19 flags as a cascading render.
-   */
-  const [manual, setManual] = useState<boolean | null>(null);
-  const [prevLive, setPrevLive] = useState(live);
-  const [prevAnswer, setPrevAnswer] = useState(hasAnswer);
-  if (live !== prevLive) {
-    setPrevLive(live);
-    setManual(null);
-  }
-  if (hasAnswer !== prevAnswer) {
-    setPrevAnswer(hasAnswer);
-    setManual(hasAnswer ? false : null);
-  }
-  const open = manual ?? (live && !hasAnswer);
+function ThinkingPanel({
+  text,
+  live,
+  reopened,
+  onHide,
+}: {
+  text: string;
+  live: boolean;
+  reopened: boolean;
+  onHide: () => void;
+}) {
   const box = useRef<HTMLDivElement>(null);
+  const shown = live || reopened;
 
   useEffect(() => {
-    if (live && open && box.current) box.current.scrollTop = box.current.scrollHeight;
-  }, [text, live, open]);
+    if (shown && box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [text, shown]);
 
-  const words = text.trim().split(/\s+/).length;
+  if (!text || !shown) return null;
 
   return (
-    <div className="mb-2 overflow-hidden rounded-xl" style={{ border: "1px solid var(--line)" }}>
-      <button
-        onClick={() => setManual(!open)}
-        className="flex w-full items-center gap-2 px-3 py-2 text-left text-[11.5px] transition hover:bg-black/5 dark:hover:bg-white/5"
-        style={{ color: "var(--ink-soft)" }}
-      >
+    <div
+      className="mb-2 overflow-hidden rounded-xl a-pop"
+      style={{ border: "1px solid var(--line)", background: "var(--bg-2)" }}
+    >
+      <div className="flex items-center gap-2 px-3 py-1.5 text-[11px] font-medium" style={{ color: "var(--ink-soft)" }}>
         <span
-          className={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${live ? "animate-pulse" : ""}`}
+          className={`inline-block h-1.5 w-1.5 rounded-full ${live ? "animate-pulse" : ""}`}
           style={{ background: live ? "var(--brown-2)" : "var(--line-strong)" }}
         />
-        <span className="font-medium">
-          {live ? "Thinking" : `Thought for ${words} words`}
-        </span>
-        <span className="ml-auto text-[10px]" style={{ color: "var(--ink-faint)" }}>
-          {open ? "hide" : "show"}
-        </span>
-      </button>
-      {open && (
-        <div
-          ref={box}
-          className="thin max-h-52 overflow-y-auto px-3 pb-2.5 text-[12px] leading-relaxed whitespace-pre-wrap"
-          style={{ color: "var(--ink-faint)", background: "var(--bg-2)" }}
-        >
-          <span className="thinking">{text}</span>
-        </div>
-      )}
+        <span>{live ? "Thinking" : "Thought"}</span>
+        {!live && (
+          <button
+            onClick={onHide}
+            className="ml-auto text-[10px] font-normal hover:underline"
+            style={{ color: "var(--ink-faint)" }}
+          >
+            hide
+          </button>
+        )}
+      </div>
+      <div
+        ref={box}
+        className="thin max-h-52 overflow-y-auto px-3 pb-2.5 text-[12px] leading-relaxed whitespace-pre-wrap"
+        style={{ color: "var(--ink-faint)" }}
+      >
+        <span className="thinking">{text}</span>
+      </div>
     </div>
   );
 }
 
 const POWERS: Power[] = ["light", "medium", "high", "max"];
+/* High is the best balance of thinking depth, speed and A$ cost. */
+const RECOMMENDED_POWER: Power = "high";
 
 export default function Chat({ accessKey, onLogout }: { accessKey: string; onLogout: () => void }) {
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -142,6 +143,8 @@ export default function Chat({ accessKey, onLogout }: { accessKey: string; onLog
   const [collapsed, setCollapsed] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
+  /* Message whose stored reasoning is expanded after its answer finished. */
+  const [showThought, setShowThought] = useState("");
   const [powerOpen, setPowerOpen] = useState(false);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [balance, setBalance] = useState<number | null>(null);
@@ -219,9 +222,15 @@ export default function Chat({ accessKey, onLogout }: { accessKey: string; onLog
     return () => clearInterval(t);
   }, [refreshBalance]);
 
+  /*
+   * Follow the stream, but only while the reader is already at the bottom.
+   * `sessions` changes on every token, so an unconditional scrollIntoView
+   * dragged the page down every frame and made reading back impossible.
+   */
   useEffect(() => {
+    if (scrolledUp) return;
     bottom.current?.scrollIntoView({ behavior: busy ? "auto" : "smooth" });
-  }, [sessions, activeId, busy]);
+  }, [sessions, activeId, busy, scrolledUp]);
 
   /*
    * Purely distance-based: dim the composer whenever the user is more than
@@ -317,6 +326,8 @@ export default function Chat({ accessKey, onLogout }: { accessKey: string; onLog
     }));
     setInput("");
     setImages([]);
+    /* Sending is an explicit "take me to the newest message". */
+    setScrolledUp(false);
     if (textarea.current) textarea.current.style.height = "auto";
     setBusy(true);
 
@@ -649,12 +660,15 @@ export default function Chat({ accessKey, onLogout }: { accessKey: string; onLog
             </button>
             <button
               onClick={() => setShowSettings(true)}
-              className="ibtn"
+              className="ibtn setting-btn"
               aria-label="Settings"
               title="Settings"
             >
-              <svg viewBox="0 0 24 24">
-                <circle cx="12" cy="12" r="3.2" /><path d="M12 2.5v2.6M12 18.9v2.6M4.4 4.4l1.9 1.9M17.7 17.7l1.9 1.9M2.5 12h2.6M18.9 12h2.6M4.4 19.6l1.9-1.9M17.7 6.3l1.9-1.9" />
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+                <path d="M4 7h16M4 12h16M4 17h16" />
+                <circle cx="9" cy="7" r="2.1" fill="var(--bg)" />
+                <circle cx="15" cy="12" r="2.1" fill="var(--bg)" />
+                <circle cx="8" cy="17" r="2.1" fill="var(--bg)" />
               </svg>
             </button>
           </div>
@@ -666,7 +680,12 @@ export default function Chat({ accessKey, onLogout }: { accessKey: string; onLog
           which left a large dead zone under the last message.
         */}
         <div ref={scrollRef} onScroll={onScroll} className="thin flex-1 overflow-y-auto px-4 md:px-6">
-          <div className="mx-auto flex max-w-[780px] flex-col gap-6 pb-[104px] pt-1">
+          {/*
+            pb clears the composer plus a breath of air. The composer is ~61px
+            and sits 12px off the bottom, so 72px lands the last line just above
+            it — anything larger lets the page scroll into dead space.
+          */}
+          <div className="mx-auto flex max-w-[780px] flex-col gap-6 pb-[72px] pt-1">
             {isEmpty ? (
               <div className="mt-[10vh] a-rise">
                 <div className="flex justify-center">
@@ -736,12 +755,18 @@ export default function Chat({ accessKey, onLogout }: { accessKey: string; onLog
                         <span className="text-[11px] font-semibold" style={{ color: "var(--brown-2)" }}>AEZA</span>
                         <span className="text-[10px]" style={{ color: "var(--ink-faint)" }}>{time(m.at)}</span>
                       </div>
-                      {/* Live chain-of-thought while a reasoning model works. */}
                       {m.thinking && (
                         <ThinkingPanel
                           text={m.thinking}
-                          live={busy && last && m.text === ""}
-                          hasAnswer={m.text !== ""}
+                          /*
+                           * Open for the whole generation, not just until the
+                           * first token: the thought has to stay readable while
+                           * the answer writes itself. It folds away when the
+                           * stream ends and the "show thinking" link takes over.
+                           */
+                          live={busy && last}
+                          reopened={showThought === key}
+                          onHide={() => setShowThought("")}
                         />
                       )}
 
@@ -754,16 +779,28 @@ export default function Chat({ accessKey, onLogout }: { accessKey: string; onLog
                         </>
                       )}
                       {m.text && !(busy && last) && (
-                        <button
-                          onClick={() => copy(key, m.text)}
-                          className="mt-1.5 flex items-center gap-1 text-[10px] opacity-0 transition group-hover:opacity-100 hover:underline"
-                          style={{ color: "var(--ink-faint)" }}
-                        >
-                          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                            <rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" />
-                          </svg>
-                          {copied === key ? "copied" : "copy"}
-                        </button>
+                        <div className="mt-1.5 flex items-center gap-3 text-[10px]">
+                          <button
+                            onClick={() => copy(key, m.text)}
+                            className="flex items-center gap-1 opacity-0 transition group-hover:opacity-100 hover:underline"
+                            style={{ color: "var(--ink-faint)" }}
+                          >
+                            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                              <rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" />
+                            </svg>
+                            {copied === key ? "copied" : "copy"}
+                          </button>
+                          {m.thinking && (
+                            <button
+                              onClick={() => setShowThought((p) => (p === key ? "" : key))}
+                              className="flex items-center gap-1 hover:underline"
+                              style={{ color: showThought === key ? "var(--brown-2)" : "var(--ink-faint)" }}
+                            >
+                              <span className="text-[9px]">✦</span>
+                              {showThought === key ? "hide thinking" : "show thinking"}
+                            </button>
+                          )}
+                        </div>
                       )}
                     </div>
                   </div>
@@ -775,7 +812,15 @@ export default function Chat({ accessKey, onLogout }: { accessKey: string; onLog
         </div>
 
         {/* ================= composer ================= */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 px-3 pb-3 md:px-6 md:pb-4">
+        {/* A soft fade behind the composer so scrolled-up text dissolves into it. */}
+        <div
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-20 px-3 pb-3 pt-7 transition-opacity duration-300 md:px-6 md:pb-4"
+          style={{
+            opacity: scrolledUp && !input && images.length === 0 ? 0.42 : 1,
+            background:
+              "linear-gradient(to top, color-mix(in srgb, var(--bg) 92%, transparent) 55%, transparent)",
+          }}
+        >
           <div className="pointer-events-auto mx-auto max-w-[780px]">
             {images.length > 0 && (
               <div className="mb-2 flex flex-wrap gap-2 a-pop">
@@ -793,10 +838,7 @@ export default function Chat({ accessKey, onLogout }: { accessKey: string; onLog
               </div>
             )}
 
-            <div
-              className="composer gline rounded-[24px] p-2 pl-2 transition-opacity duration-300"
-              style={{ opacity: scrolledUp && !input ? 0.45 : 1 }}
-            >
+            <div className="composer gline rounded-[24px] p-2 pl-2 transition-all duration-300 hover:!opacity-100 focus-within:!opacity-100">
               <div className="flex items-end gap-1">
                 <button
                   onClick={() => fileInput.current?.click()}
@@ -868,7 +910,17 @@ export default function Chat({ accessKey, onLogout }: { accessKey: string; onLog
                               style={{ background: p === settings.power ? "var(--brown-2)" : "var(--line-strong)" }}
                             />
                             <span className="flex-1">
-                              <span className="block text-[12px] font-medium" style={{ color: "var(--ink)" }}>{POWER_PRESETS[p].label}</span>
+                              <span className="flex items-center gap-1.5">
+                                <span className="text-[12px] font-medium" style={{ color: "var(--ink)" }}>{POWER_PRESETS[p].label}</span>
+                                {p === RECOMMENDED_POWER && (
+                                  <span
+                                    className="rounded-full px-1.5 py-[1px] text-[8.5px] font-bold uppercase tracking-wide"
+                                    style={{ background: "var(--brown-2)", color: "#fff" }}
+                                  >
+                                    Recommended
+                                  </span>
+                                )}
+                              </span>
                               <span className="block text-[10px]" style={{ color: "var(--ink-faint)" }}>{POWER_PRESETS[p].hint}</span>
                             </span>
                             {p === settings.power && (

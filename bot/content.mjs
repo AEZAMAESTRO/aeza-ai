@@ -70,13 +70,8 @@ client.once("clientReady", async () => {
   }
   console.log(`\nWriting channel content for ${guild.name}\n`);
 
-  const rulesCh = channel(guild, "rules");
   const clipsCh = channel(guild, "aeza-clips");
-  const showcaseCh = channel(guild, "showcase");
-  const helpCh = channel(guild, "help");
-  const bugCh = channel(guild, "bug-reports");
-  const sugCh = channel(guild, "suggestions");
-  const ticketCh = channel(guild, "open-a-ticket");
+
   const verifyCh = channel(guild, "verify");
 
   /* ---------------------------------------------------------------- welcome */

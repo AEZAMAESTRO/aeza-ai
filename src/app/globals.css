@@ -1,5 +1,15 @@
 @import "tailwindcss";
 
+/*
+ * Component rules below are unlayered, which makes them beat every Tailwind
+ * utility regardless of specificity. That silently killed `max-md:fixed` on
+ * the sidebar — it stayed in normal flow at every width, so on a phone the
+ * drawer never slid out AND the chat column was squeezed into what was left.
+ * Declaring the order keeps utilities on top of the plain element/base rules
+ * while the components still override them where intended.
+ */
+@layer theme, base, components, utilities;
+
 :root,
 .theme-dark {
   /* Default: warm brown on near-black. */
@@ -45,6 +55,7 @@ body {
   transition: background 0.35s ease, color 0.35s ease;
 }
 
+@layer components {
 * { box-sizing: border-box; }
 button, a, input, textarea, select { transition: all 0.18s cubic-bezier(0.22, 1, 0.36, 1); }
 
@@ -308,4 +319,5 @@ input[type="range"]::-webkit-slider-thumb {
   border: 2px solid var(--surface-solid);
   box-shadow: 0 0 0 4px var(--glow);
   cursor: pointer;
+}
 }

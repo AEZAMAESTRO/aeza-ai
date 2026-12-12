@@ -220,3 +220,18 @@ export function spend(
 export function formatA(n: number): string {
   return n.toLocaleString("en-US");
 }
+
+/*
+ * Give a charge back. Used when the model call fails before any text reaches
+ * the user — the key was debited up front, and a provider 500 (out of credit,
+ * timeout, dropped socket) is not the user's fault.
+ */
+export function refund(raw: string, cost: number, note = "refund: request failed"): number | null {
+  const rec = readKey(raw);
+  if (!rec) return null;
+  rec.balance += cost;
+  rec.spent = Math.max(0, rec.spent - cost);
+  pushHistory(rec, cost, "refund", note);
+  writeKey(rec);
+  return rec.balance;
+}

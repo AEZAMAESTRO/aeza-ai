@@ -7,6 +7,14 @@ import { useState } from "react";
  * bold/italic, links. No third-party dependency, no HTML injection.
  */
 
+/*
+ * The model occasionally fuses a word to a number ("about7-10 days"). Splitting
+ * it at render time is safer than at stream time, where a partial token can
+ * change on the next chunk. A word boundary plus three lowercase letters keeps
+ * identifiers ("myVar2"), units ("mp3") and code ("lua_pcall") intact.
+ */
+const unfuse = (s: string) => s.replace(/(\b[a-z]{3,})(?=\d)/g, "$1 ");
+
 function inline(text: string, keyBase: string): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
   const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*]+\*)|(\[[^\]]+\]\((https?:\/\/[^)\s]+)\))/g;
@@ -26,7 +34,7 @@ function inline(text: string, keyBase: string): React.ReactNode[] {
     }
     last = re.lastIndex;
   }
-  if (last < text.length) nodes.push(text.slice(last));
+  if (last < text.length) nodes.push(unfuse(text.slice(last)));
   return nodes;
 }
 

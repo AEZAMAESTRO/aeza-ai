@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { DEFAULTS, POWER_PRESETS, type Power, type Settings } from "@/lib/settings";
 
 interface Props {
@@ -12,6 +13,21 @@ interface Props {
 }
 
 const POWERS: Power[] = ["light", "medium", "high", "max"];
+
+/** Section heading + hairline, so the panel reads as grouped rather than a list. */
+function Section({ title, children, first }: { title: string; children: React.ReactNode; first?: boolean }) {
+  return (
+    <section className={first ? "pb-1" : "mt-6 border-t pt-5"} style={{ borderColor: "var(--line)" }}>
+      <h3
+        className="mb-3 text-[10px] font-bold uppercase tracking-[0.16em]"
+        style={{ color: "var(--ink-faint)" }}
+      >
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
 
 function Slider({
   label, hint, min, max, step, value, format, onChange,
@@ -26,11 +42,11 @@ function Slider({
   onChange: (v: number) => void;
 }) {
   return (
-    <div className="border-b py-4" style={{ borderColor: "var(--line)" }}>
+    <div className="pb-4">
       <div className="mb-2.5 flex items-start justify-between gap-4">
         <div>
           <div className="text-[13px] font-medium" style={{ color: "var(--ink)" }}>{label}</div>
-          <div className="mt-0.5 text-[11px]" style={{ color: "var(--ink-faint)" }}>{hint}</div>
+          <div className="mt-0.5 text-[11px] leading-snug" style={{ color: "var(--ink-faint)" }}>{hint}</div>
         </div>
         <span
           className="shrink-0 rounded-md px-2 py-0.5 text-[11px] tabular-nums"
@@ -53,7 +69,64 @@ function Slider({
   );
 }
 
+function Toggle({ label, hint, on, onToggle }: { label: string; hint: string; on: boolean; onToggle: () => void }) {
+  return (
+    <div className="flex items-start justify-between gap-4 pb-4">
+      <div>
+        <div className="text-[13px] font-medium" style={{ color: "var(--ink)" }}>{label}</div>
+        <div className="mt-0.5 text-[11px] leading-snug" style={{ color: "var(--ink-faint)" }}>{hint}</div>
+      </div>
+      <button
+        onClick={onToggle}
+        role="switch"
+        aria-checked={on}
+        aria-label={label}
+        className="relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors"
+        style={{ background: on ? "var(--brown-2)" : "var(--line-strong)" }}
+      >
+        <span
+          className="absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-200"
+          style={{ left: 2, transform: on ? "translateX(20px)" : "none" }}
+        />
+      </button>
+    </div>
+  );
+}
+
+/** Segmented picker used by theme and text size. */
+function Choice<T extends string>({
+  value, options, onPick,
+}: {
+  value: T;
+  options: { key: T; label: string; sub: string; size?: number }[];
+  onPick: (v: T) => void;
+}) {
+  return (
+    <div className="flex gap-2">
+      {options.map((o) => {
+        const on = value === o.key;
+        return (
+          <button
+            key={o.key}
+            onClick={() => onPick(o.key)}
+            className="flex-1 rounded-xl py-2.5 text-center transition active:scale-[0.98]"
+            style={
+              on
+                ? { background: "rgba(180,125,70,0.18)", border: "1px solid rgba(200,160,120,0.5)", color: "var(--ink)" }
+                : { background: "var(--bg-2)", border: "1px solid var(--line)", color: "var(--ink-soft)" }
+            }
+          >
+            <span className="block font-medium" style={{ fontSize: o.size ?? 13 }}>{o.label}</span>
+            <span className="mt-0.5 block text-[9.5px]" style={{ color: "var(--ink-faint)" }}>{o.sub}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function SettingsPanel({ open, settings, onChange, onReset, onClearChats, onClose }: Props) {
+  const [advanced, setAdvanced] = useState(false);
   if (!open) return null;
   const preset = POWER_PRESETS[settings.power];
 
@@ -64,7 +137,7 @@ export default function SettingsPanel({ open, settings, onChange, onReset, onCle
       onClick={onClose}
     >
       <div
-        className="relative h-full w-full max-w-md overflow-y-auto thin a-slide"
+        className="thin relative flex h-full w-full max-w-md flex-col overflow-y-auto a-slide"
         style={{ background: "var(--surface-solid)", borderLeft: "1px solid var(--line)" }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -80,35 +153,33 @@ export default function SettingsPanel({ open, settings, onChange, onReset, onCle
           </button>
         </div>
 
-        <div className="px-6 pb-10">
-          {/* ---------- AI power ---------- */}
-          <section className="pt-5">
-            <div className="mb-2 flex items-baseline justify-between">
-              <h3 className="text-[13px] font-medium" style={{ color: "var(--ink)" }}>AI power</h3>
-              <span className="text-[11px]" style={{ color: "var(--ink-faint)" }}>{preset.hint}</span>
-            </div>
+        <div className="flex-1 px-6 pb-8 pt-5">
+          {/* ---------- power ---------- */}
+          <Section title="AI power" first>
             <div className="seg">
               {POWERS.map((p) => (
-                <button
-                  key={p}
-                  data-on={settings.power === p}
-                  onClick={() => onChange({ power: p })}
-                >
+                <button key={p} data-on={settings.power === p} onClick={() => onChange({ power: p })} className="relative">
                   {POWER_PRESETS[p].label}
+                  {/* "Rec" only on the recommended tier — a nudge, not a maze. */}
+                  {p === "high" && (
+                    <span
+                      className="absolute -top-1.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full px-1.5 text-[7.5px] font-bold uppercase tracking-wide"
+                      style={{ background: "#8a5426", color: "#fff" }}
+                    >
+                      Rec
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
             <p className="mt-2.5 text-[11px] leading-relaxed" style={{ color: "var(--ink-faint)" }}>
-              {preset.hint} · {preset.model} · {preset.price.toLocaleString()} A$
+              <span style={{ color: "var(--brown-2)", fontWeight: 600 }}>{preset.price.toLocaleString()} A$</span>
+              {" "}per message · {preset.hint}
             </p>
-          </section>
+          </Section>
 
-          {/* ---------- limits ---------- */}
-          <section className="mt-6">
-            <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-[0.14em]" style={{ color: "var(--ink-faint)" }}>
-              Response
-            </h3>
-
+          {/* ---------- behaviour ---------- */}
+          <Section title="Response">
             <Slider
               label="Memory"
               hint={`Remembers your last ${settings.contextLimit} messages.`}
@@ -119,94 +190,79 @@ export default function SettingsPanel({ open, settings, onChange, onReset, onCle
               format={(v) => `${v}`}
               onChange={(v) => onChange({ contextLimit: v })}
             />
-
-            <div className="flex items-center justify-between border-b py-4" style={{ borderColor: "var(--line)" }}>
-              <div>
-                <div className="text-[13px] font-medium" style={{ color: "var(--ink)" }}>Streaming</div>
-                <div className="mt-0.5 text-[11px]" style={{ color: "var(--ink-faint)" }}>
-                  Write the reply live as it&apos;s generated.
-                </div>
-              </div>
-              <button
-                onClick={() => onChange({ stream: !settings.stream })}
-                role="switch"
-                aria-checked={settings.stream}
-                aria-label="Streaming"
-                className="relative h-6 w-11 shrink-0 rounded-full transition-colors"
-                style={{ background: settings.stream ? "var(--brown-2)" : "var(--line-strong)" }}
-              >
-                <span
-                  className="absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform duration-200"
-                  style={{ left: 2, transform: settings.stream ? "translateX(20px)" : "none" }}
-                />
-              </button>
-            </div>
-          </section>
+            <Toggle
+              label="Streaming"
+              hint="Write the reply live as it is generated."
+              on={settings.stream}
+              onToggle={() => onChange({ stream: !settings.stream })}
+            />
+          </Section>
 
           {/* ---------- appearance ---------- */}
-          <section className="mt-6">
-            <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-[0.14em]" style={{ color: "var(--ink-faint)" }}>
-              Theme
-            </h3>
-            <div className="flex gap-2 py-3">
-              {([
-                ["dark", "Dark", "Warm brown"],
-                ["light", "Off-white", "Cream"],
-              ] as const).map(([key, label, sub]) => (
-                <button
-                  key={key}
-                  onClick={() => onChange({ theme: key })}
-                  className="flex-1 rounded-xl py-2.5 text-center transition"
-                  style={
-                    settings.theme === key
-                      ? { background: "rgba(180,125,70,0.18)", border: "1px solid rgba(200,160,120,0.5)", color: "var(--ink)" }
-                      : { background: "var(--bg-2)", border: "1px solid var(--line)", color: "var(--ink-soft)" }
-                  }
-                >
-                  <span className="block text-[13px] font-medium">{label}</span>
-                  <span className="mt-0.5 block text-[9.5px]" style={{ color: "var(--ink-faint)" }}>{sub}</span>
-                </button>
-              ))}
+          <Section title="Appearance">
+            <div className="mb-4">
+              <div className="mb-2 text-[13px] font-medium" style={{ color: "var(--ink)" }}>Theme</div>
+              <Choice
+                value={settings.theme}
+                onPick={(v) => onChange({ theme: v })}
+                options={[
+                  { key: "dark", label: "Dark", sub: "Warm brown" },
+                  { key: "light", label: "Off-white", sub: "Cream" },
+                ]}
+              />
             </div>
-          </section>
+            <div>
+              <div className="mb-2 text-[13px] font-medium" style={{ color: "var(--ink)" }}>Text size</div>
+              <Choice
+                value={settings.fontSize}
+                onPick={(v) => onChange({ fontSize: v })}
+                options={[
+                  { key: "sm", label: "Small", sub: "13px", size: 11.5 },
+                  { key: "md", label: "Default", sub: "15px", size: 13 },
+                  { key: "lg", label: "Large", sub: "17px", size: 15 },
+                ]}
+              />
+            </div>
+          </Section>
 
-          <section className="mt-6">
-            <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-[0.14em]" style={{ color: "var(--ink-faint)" }}>
-              Text size
-            </h3>
-            <div className="flex gap-2 py-3">
-              {([
-                ["sm", "Small", "13px"],
-                ["md", "Default", "15px"],
-                ["lg", "Large", "17px"],
-              ] as const).map(([key, label, px]) => (
-                <button
-                  key={key}
-                  onClick={() => onChange({ fontSize: key })}
-                  className="flex-1 rounded-xl py-2.5 text-center transition"
-                  style={
-                    settings.fontSize === key
-                      ? { background: "rgba(180,125,70,0.18)", border: "1px solid rgba(200,160,120,0.5)", color: "var(--ink)" }
-                      : { background: "var(--bg-2)", border: "1px solid var(--line)", color: "var(--ink-soft)" }
-                  }
-                >
-                  <span
-                    className="block font-medium"
-                    style={{ fontSize: key === "sm" ? 11.5 : key === "md" ? 13 : 15 }}
-                  >
-                    {label}
-                  </span>
-                  <span className="mt-0.5 block text-[9.5px]" style={{ color: "var(--ink-faint)" }}>{px}</span>
-                </button>
-              ))}
-            </div>
-          </section>
+          {/* ---------- advanced ---------- */}
+          <Section title="Advanced">
+            <button
+              onClick={() => setAdvanced((a) => !a)}
+              className="flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-[12.5px] transition"
+              style={{ background: "var(--bg-2)", border: "1px solid var(--line)", color: "var(--ink-soft)" }}
+            >
+              <span>Engine details</span>
+              <svg
+                width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"
+                className="transition-transform"
+                style={{ transform: advanced ? "rotate(180deg)" : "none" }}
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
+            {advanced && (
+              <dl
+                className="mt-2 space-y-1.5 rounded-xl px-3.5 py-3 text-[11.5px] a-pop"
+                style={{ background: "var(--bg-2)", border: "1px solid var(--line)" }}
+              >
+                {[
+                  ["Provider", "Sandbase.ai"],
+                  ["Endpoint", "OpenAI-compatible /chat/completions"],
+                  ["Text model", "deepseek/deepseek-chat"],
+                  ["Vision model", "deepseek-v4-flash-vision"],
+                ].map(([k, v]) => (
+                  <div key={k} className="flex justify-between gap-3">
+                    <dt style={{ color: "var(--ink-faint)" }}>{k}</dt>
+                    <dd className="text-right tabular-nums" style={{ color: "var(--ink-soft)" }}>{v}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </Section>
 
           {/* ---------- data ---------- */}
-          <section className="mt-6">
-            <h3 className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.14em]" style={{ color: "var(--ink-faint)" }}>
-              Data
-            </h3>
+          <Section title="Data">
             <button
               onClick={() => {
                 if (confirm("Delete every chat? This cannot be undone.")) onClearChats();
@@ -225,11 +281,10 @@ export default function SettingsPanel({ open, settings, onChange, onReset, onCle
             >
               Reset settings
             </button>
-          </section>
+          </Section>
 
           <p className="mt-4 text-center text-[10.5px]" style={{ color: "var(--ink-faint)" }}>
-            Defaults: {POWER_PRESETS[DEFAULTS.power].label} power ·{" "}
-            {DEFAULTS.contextLimit} messages
+            Defaults: {POWER_PRESETS[DEFAULTS.power].label} power · {DEFAULTS.contextLimit} messages
           </p>
         </div>
       </div>

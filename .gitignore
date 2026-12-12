@@ -46,6 +46,7 @@ bot.err.log
 all.log
 all.err.log
 work_audit*.log
+soak*.log
 
 # local key store (real keys live on the server's disk)
 /data/

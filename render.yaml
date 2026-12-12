@@ -10,7 +10,7 @@ services:
     plan: free
     buildCommand: npm ci && npm run build
     startCommand: node server.mjs
-    healthCheckPath: /
+    healthCheckPath: /health
     envVars:
       - key: NODE_ENV
         value: production

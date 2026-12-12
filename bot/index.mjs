@@ -35,6 +35,37 @@ import {
   ChannelType,
 } from "discord.js";
 
+/*
+ * Ticket categories.
+ *
+ * `lite` is what the ticket message shows — Discord allows three buttons in a
+ * row, so the fourth category lives in the select menu. `color` drives the
+ * accent stripe on the opened thread so the kind of ticket is obvious at a
+ * glance instead of needing to read the title.
+ */
+const TICKET_TYPES = {
+  refill: {
+    label: "Refill", emoji: "💎", color: 0x6fb1d8,
+    blurb: "Send your key (last 4 characters is enough) and how much A$ you need.",
+    need: "Key (last 4) · amount in A$ · payment receipt",
+  },
+  buy: {
+    label: "Buy a key", emoji: "🔑", color: 0xd8a24a,
+    blurb: "Tell us which A$ amount you want and staff will send the payment details.",
+    need: "Wanted amount · payment method",
+  },
+  report: {
+    label: "Report", emoji: "🚩", color: 0xd86f5c,
+    blurb: "Describe what happened, who was involved, and attach screenshots.",
+    need: "Who · what · screenshots",
+  },
+  other: {
+    label: "Other", emoji: "💬", color: 0x9c6b3c,
+    blurb: "Tell us what you need in one message, with as much detail as you have.",
+    need: "Whatever you have",
+  },
+};
+
 const ROOT = process.cwd();
 
 function loadEnv() {
@@ -169,6 +200,14 @@ const commands = [
     .setName("setup-verify")
     .setDescription("Post the Verify button in #verify")
     .setDefaultMemberPermissions(PermissionsBitField.Flags.Administrator),
+  new SlashCommandBuilder()
+    .setName("servinfo")
+    .setDescription("Show every role, its permissions and who has it")
+    .setDefaultMemberPermissions(PermissionsBitField.Flags.Administrator),
+  new SlashCommandBuilder()
+    .setName("close")
+    .setDescription("Close the current ticket thread")
+    .setDefaultMemberPermissions(PermissionsBitField.Flags.ManageThreads),
 ].map((c) => c.toJSON());
 
 async function registerCommands() {
@@ -199,6 +238,185 @@ function priceList() {
   return Object.entries(PRICES)
     .map(([k, v]) => `**${k}** — ${money(v)} A$ / message`)
     .join("\n");
+}
+
+/* ------------------------------------------------------------- tickets */
+const STAFF_ROLES = ["Founder", "Admin", "Head Moderator", "Moderator", "Support Lead", "Support"];
+
+/*
+ * /servinfo — the quick map of the server.
+ *
+ * Answers the two questions worth asking: who can see what, and what each
+ * role is allowed to do. Permissions are read from the live role object, so
+ * the report reflects reality rather than what the setup script intended.
+ */
+async function servinfo(interaction) {
+  const g = interaction.guild;
+  await g.members.fetch().catch(() => {});
+  await g.roles.fetch().catch(() => {});
+  await g.channels.fetch().catch(() => {});
+
+  const bits = (p) => {
+    if (p.has(PermissionsBitField.Flags.Administrator)) return "administrator — full control";
+    const map = [
+      [PermissionsBitField.Flags.ManageMessages, "delete messages"],
+      [PermissionsBitField.Flags.ModerateMembers, "time out"],
+      [PermissionsBitField.Flags.KickMembers, "kick"],
+      [PermissionsBitField.Flags.BanMembers, "ban"],
+      [PermissionsBitField.Flags.ManageThreads, "manage tickets"],
+      [PermissionsBitField.Flags.ManageChannels, "manage channels"],
+      [PermissionsBitField.Flags.ManageRoles, "manage roles"],
+      [PermissionsBitField.Flags.ViewAuditLog, "audit log"],
+      [PermissionsBitField.Flags.MentionEveryone, "ping @everyone"],
+      [PermissionsBitField.Flags.AttachFiles, "attach files"],
+      [PermissionsBitField.Flags.EmbedLinks, "embeds"],
+      [PermissionsBitField.Flags.SendMessages, "talk"],
+      [PermissionsBitField.Flags.ViewChannel, "see"],
+    ];
+    const on = map.filter(([f]) => p.has(f)).map(([, n]) => n);
+    return on.length ? on.join(", ") : "nothing (gated)";
+  };
+
+  const roles = [...g.roles.cache.values()]
+    .filter((r) => r.id !== g.id)
+    .sort((a, b) => b.position - a.position);
+
+  const roleLines = roles
+    .map((r) => {
+      const n = g.members.cache.filter((m) => m.roles.cache.has(r.id)).size;
+      return `\`${String(r.position).padStart(2)}.\` **${r.name}** — ${n} member${n === 1 ? "" : "s"}\n> ${bits(r.permissions)}`;
+    })
+    .join("\n");
+
+  /* Channel visibility, grouped by category, so the map is readable. */
+  const cats = g.channels.cache
+    .filter((c) => c.type === ChannelType.GuildCategory)
+    .sort((a, b) => a.rawPosition - b.rawPosition);
+  const chanLines = cats
+    .map((cat) => {
+      const kids = g.channels.cache
+        .filter((c) => c.parentId === cat.id)
+        .sort((a, b) => a.rawPosition - b.rawPosition)
+        .map((c) => {
+          const owE = c.permissionOverwrites.cache.get(g.id);
+          const open = owE?.allow.has(PermissionsBitField.Flags.ViewChannel);
+          const closed = owE?.deny.has(PermissionsBitField.Flags.ViewChannel);
+          return `#${c.name} ${closed ? "🔒 staff" : open ? "🌐 public" : "·"}`;
+        });
+      return `**${cat.name}**\n${kids.join("  ")}`;
+    })
+    .join("\n");
+
+  const chunks = (s, n = 1000) => {
+    const out = [];
+    for (let i = 0; i < s.length; i += n) out.push(s.slice(i, i + n));
+    return out;
+  };
+
+  const embed = new EmbedBuilder()
+    .setColor(0xc08a4c)
+    .setAuthor({ name: `${g.name} — server map`, iconURL: g.iconURL({ size: 64 }) ?? undefined })
+    .setThumbnail(g.iconURL({ size: 128 }) ?? null)
+    .addFields(
+      { name: "Members", value: `${g.memberCount}`, inline: true },
+      { name: "Channels", value: `${g.channels.cache.filter((c) => c.type === ChannelType.GuildText).size}`, inline: true },
+      { name: "Boosts", value: `${g.premiumSubscriptionCount ?? 0}`, inline: true }
+    )
+    .setDescription(
+      `Roles ${roles.length} · created ${new Date(g.createdTimestamp).toISOString().slice(0, 10)}\n` +
+        `🔒 = staff only · 🌐 = member visible`
+    );
+
+  for (const [i, part] of chunks(roleLines).entries()) {
+    embed.addFields({ name: i ? "Roles (cont.)" : "Roles, highest first", value: part });
+  }
+  for (const [i, part] of chunks(chanLines).entries()) {
+    embed.addFields({ name: i ? "Channels (cont.)" : "Channels", value: part });
+  }
+  embed.setFooter({ text: `guild ${g.id}` });
+
+  return interaction.reply({ embeds: [embed], ephemeral: true });
+}
+
+/**
+ * Open a private thread for a ticket request.
+ *
+ * Called by three buttons and the select menu. The opener is added, staff
+ * roles are added, and a header card lists exactly what staff need so the
+ * first reply is not "what's your key again?".
+ */
+async function openTicket(interaction, kind) {
+  const meta = TICKET_TYPES[kind] ?? TICKET_TYPES.other;
+  const guild = interaction.guild;
+
+  await interaction.deferReply({ ephemeral: true });
+
+  const existing = guild.channels.cache.find(
+    (c) => c.isThread?.() && c.name.includes(interaction.user.username) && !c.archived
+  );
+  if (existing) {
+    return interaction.editReply({ content: `You already have one open: <#${existing.id}>` });
+  }
+
+  const thread = await interaction.channel.threads.create({
+    name: `${meta.emoji} ${meta.label} · ${interaction.user.username}`.slice(0, 100),
+    type: ChannelType.PrivateThread,
+    invitable: false,
+    reason: `${meta.label} opened by ${interaction.user.tag}`,
+  });
+
+  await thread.members.add(interaction.user.id);
+  for (const name of STAFF_ROLES) {
+    const role = guild.roles.cache.find((r) => r.name === name);
+    if (role) await thread.members.add(role.id).catch(() => {});
+  }
+
+  const supportRole = guild.roles.cache.find((r) => r.name === "Support");
+
+  await thread.send({
+    content: `<@${interaction.user.id}>${supportRole ? ` · <@&${supportRole.id}>` : ""}`,
+    embeds: [
+      new EmbedBuilder()
+        .setColor(meta.color)
+        .setAuthor({ name: `${meta.label} ticket`, iconURL: interaction.user.displayAvatarURL() })
+        .setDescription(`${meta.emoji}  ${meta.blurb}`)
+        .addFields({ name: "Include this", value: meta.need })
+        .setFooter({ text: `Opened by ${interaction.user.username}` })
+        .setTimestamp(),
+    ],
+    components: [
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId("ticket_close").setLabel("Close").setStyle(ButtonStyle.Secondary).setEmoji("🔒"),
+        new ButtonBuilder()
+          .setCustomId("ticket_claim")
+          .setLabel("Claim")
+          .setStyle(ButtonStyle.Primary)
+          .setEmoji("🙋")
+      ),
+    ],
+  });
+
+  return interaction.editReply({ content: `Opened: <#${thread.id}>` });
+}
+
+/** Close / lock / archive a ticket thread. Opener and staff only. */
+async function closeTicket(interaction) {
+  const ch = interaction.channel;
+  if (!ch?.isThread?.()) {
+    return interaction.reply({ content: "Run this inside a ticket thread.", ephemeral: true });
+  }
+  const isStaff =
+    interaction.memberPermissions?.has(PermissionsBitField.Flags.ManageThreads) ||
+    interaction.memberPermissions?.has(PermissionsBitField.Flags.Administrator);
+  const isOpener = ch.name.includes(interaction.user.username);
+  if (!isStaff && !isOpener) {
+    return interaction.reply({ content: "Only the opener or staff can close this.", ephemeral: true });
+  }
+  await interaction.reply({ content: "🔒 Closing in 5 seconds." });
+  setTimeout(() => {
+    ch.setLocked(true).catch(() => {});
+    ch.setArchived(true).catch(() => {});
+  }, 5000);
 }
 
 /* ------------------------------------------------------------------ events */
@@ -345,6 +563,26 @@ client.on("interactionCreate", async (interaction) => {
         return interaction.reply({ content: "Verify panel posted.", ephemeral: true });
       }
 
+      /* ---------------- /servinfo ---------------- */
+      if (commandName === "servinfo") {
+        await servinfo(interaction);
+        return;
+      }
+
+      /* ---------------- /close ---------------- */
+      if (commandName === "close") {
+        const ch = interaction.channel;
+        if (!ch || !ch.isThread?.()) {
+          return interaction.reply({ content: "Run this inside a ticket thread.", ephemeral: true });
+        }
+        await interaction.reply({ content: "Closing in 5 seconds." });
+        setTimeout(() => {
+          ch.setLocked(true).catch(() => {});
+          ch.setArchived(true).catch(() => {});
+        }, 5000);
+        return;
+      }
+
       return;
     }
 
@@ -384,50 +622,34 @@ client.on("interactionCreate", async (interaction) => {
       if (unverified && interaction.member.roles.cache.has(unverified.id)) {
         await interaction.member.roles.remove(unverified, "Verified via button").catch(() => {});
       }
-      return interaction.reply({ content: "✅ Verified. The server is unlocked.", ephemeral: true });
+      await interaction.reply({ content: "✅ Verified. The server is unlocked.", ephemeral: true });
+      await sendWelcomeCard(interaction.member);
+      return;
     }
 
     /*
-     * Ticket buttons in #open-a-ticket. Each opens a private thread that only
-     * the opener and staff can see, so refill/buy requests never sit in public.
+     * Ticket entry points. Three quick buttons for the common cases and a
+     * select menu for the rest. Everything funnels into openTicket() so both
+     * paths produce an identical thread.
      */
-    if (interaction.isButton() && interaction.customId.startsWith("ticket_")) {
-      const kind = interaction.customId.replace("ticket_", "");
-      const titles = {
-        refill: "Refill",
-        buy: "Purchase",
-        report: "Report",
-        other: "Other",
-      };
-      const name = `${titles[kind] ?? "Ticket"} · ${interaction.user.username}`;
-
-      const thread = await interaction.channel.threads.create({
-        name: name.slice(0, 100),
-        type: ChannelType.PrivateThread,
-        invitable: false,
-        reason: `Ticket opened by ${interaction.user.tag}`,
+    if (interaction.isButton() && interaction.customId.startsWith("ticket:")) {
+      return openTicket(interaction, interaction.customId.slice(7));
+    }
+    if (interaction.isStringSelectMenu() && interaction.customId === "ticket_open") {
+      return openTicket(interaction, interaction.values[0]);
+    }
+    if (interaction.isButton() && interaction.customId === "ticket_close") {
+      return closeTicket(interaction);
+    }
+    if (interaction.isButton() && interaction.customId === "ticket_claim") {
+      if (!interaction.memberPermissions?.has(PermissionsBitField.Flags.ManageThreads)) {
+        return interaction.reply({ content: "Staff only.", ephemeral: true });
+      }
+      const ch = interaction.channel;
+      await ch.setName(`✅ ${ch.name.replace(/^[^\s]+\s/, "")}`.slice(0, 100)).catch(() => {});
+      return interaction.reply({
+        embeds: [new EmbedBuilder().setColor(0x6fb1d8).setDescription(`🙋 Claimed by <@${interaction.user.id}>.`)],
       });
-
-      await thread.members.add(interaction.user.id);
-      await thread.send({
-        content: `<@${interaction.user.id}>`,
-        embeds: [
-          new EmbedBuilder()
-            .setColor(0xc08a4c)
-            .setTitle(titles[kind] ?? "Ticket")
-            .setDescription(
-              kind === "refill"
-                ? "Send your key (or the last 4 characters) and how much A$ you need. Staff will top you up and reply here."
-                : kind === "buy"
-                  ? "Tell us which A$ amount you want to buy. Staff will send payment details."
-                  : kind === "report"
-                    ? "Describe what happened, with screenshots if you have them."
-                    : "Describe what you need."
-            )
-            .setFooter({ text: "Staff can see this thread. Nobody else can." }),
-        ],
-      });
-      return interaction.reply({ content: `Ticket opened: <#${thread.id}>`, ephemeral: true });
     }
   } catch (e) {
     console.error("interaction error:", e);
@@ -441,12 +663,55 @@ client.on("interactionCreate", async (interaction) => {
 client.on("guildMemberAdd", async (member) => {
   const unverified = member.guild.roles.cache.find((r) => r.name === "Unverified");
   if (unverified) await member.roles.add(unverified, "New member").catch(() => {});
-  member.send(
-    "Welcome to **AEZA AI**. Head to <#" +
-      (member.guild.channels.cache.find((c) => c.name === "verify")?.id || "") +
-      "> and press Verify to unlock the server."
-  ).catch(() => {});
+  const verifyId = member.guild.channels.cache.find((c) => c.name === "verify")?.id;
+  const welcomeId = member.guild.channels.cache.find((c) => c.name === "welcome")?.id;
+  member
+    .send(
+      [
+        `Welcome to **AEZA AI**, ${member.user.username}.`,
+        "",
+        verifyId ? `One click in <#${verifyId}> and the whole server unlocks.` : "",
+        "No filters here either — say whatever.",
+      ]
+        .filter(Boolean)
+        .join("\n")
+    )
+    .catch(() => {});
+  void welcomeId;
 });
+
+/*
+ * Greeting card in #welcome, posted after verification.
+ *
+ * The join handler above only assigns Unverified. This fires from the verify
+ * button instead, so the card appears once the member can actually see it.
+ * The intent is a real greeting: they get tagged, their name and avatar are on
+ * the card, and the member number counts them in.
+ */
+async function sendWelcomeCard(member) {
+  const target = member.guild.channels.cache.find(
+    (c) => c.name === "welcome" && c.isTextBased?.()
+  ) ?? member.guild.channels.cache.find((c) => c.name === "general" && c.isTextBased?.());
+  if (!target) return;
+  try {
+    const { buildWelcomeCard } = await import("./welcome-card.mjs");
+    const avatarUrl = member.user.displayAvatarURL({ extension: "png", size: 512 });
+    const avatarPng = Buffer.from(await (await fetch(avatarUrl)).arrayBuffer());
+    const card = await buildWelcomeCard({
+      username: member.user.username,
+      avatarPng,
+      memberCount: member.guild.memberCount,
+    });
+    await target.send({
+      content: `Welcome to the server, <@${member.id}>. Member #${member.guild.memberCount}. Grab a key in <#${member.guild.channels.cache.find((c) => c.name === "ticket")?.id ?? ""}> and go break something.`,
+      files: [{ attachment: card, name: "welcome.png" }],
+    });
+  } catch (e) {
+    console.error("welcome card failed:", e.message);
+    // Fall back to a text greeting rather than silence.
+    target.send(`Welcome <@${member.id}> to AEZA AI. Member #${member.guild.memberCount}.`).catch(() => {});
+  }
+}
 
 /* ------------------------------------------------------- keep-alive server */
 const PORT = Number(env.PORT || 8080);
@@ -475,7 +740,12 @@ if (standaloneHealth) {
   .listen(PORT, () => console.log(`health server on :${PORT}`));
 }
 
-/* self-ping so Render's free tier stays awake */
+/*
+ * Self-ping so Render's free tier stays awake.
+ *
+ * Embedded in server.mjs Next owns the port, so the standalone listener above
+ * never starts — the ping has to hit the Next route at /health instead.
+ */
 const SELF = env.RENDER_EXTERNAL_URL;
 if (SELF) {
   setInterval(() => {
