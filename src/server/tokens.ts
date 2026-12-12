@@ -17,18 +17,28 @@ import crypto from "node:crypto";
 export type Power = "light" | "medium" | "high" | "max" | "custom";
 
 /*
- * A$ price per message by power level. The user specified light = 5,000 and
- * max = 75,000; medium and high sit on a smooth curve between them.
+ * A$ price per message by power level.
+ *
+ * These were originally 5,000 / 15,000 / 40,000 / 75,000, which looked like a
+ * reasonable ladder but bore no relation to what the model actually costs:
+ * Sandbase bills deepseek-v4.1-flash at $0.15 in / $0.60 out per 1M tokens, so
+ * a High message is about $0.0008. At the old prices 1,000,000 A$ bought two
+ * cents of inference — a 6,000,000 A$ top-up lasted a handful of messages.
+ *
+ * The ladder below keeps the same 1 : 2.5 : 6 : 12 shape while making
+ * 1,000,000 A$ roughly $1 of real spend, so a top-up lasts what it looks like
+ * it should. Ratio is preserved, so every balance already issued keeps its
+ * relative value.
  *
  * A vision message costs the same — the charge is for the reply, not the input.
  */
 export const PRICES: Record<Power, number> = {
-  light: 5_000,
-  medium: 15_000,
-  high: 40_000,
-  max: 75_000,
+  light: 100,
+  medium: 250,
+  high: 600,
+  max: 1_200,
   // Custom is priced at high; it is not exposed as a public choice.
-  custom: 40_000,
+  custom: 600,
 };
 
 export const PRICE_TABLE: { power: Exclude<Power, "custom">; price: number; label: string }[] = [

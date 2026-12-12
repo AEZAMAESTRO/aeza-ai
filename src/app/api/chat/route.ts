@@ -63,6 +63,65 @@ interface IncomingMsg {
 }
 
 /*
+ * Model fallback chain.
+ *
+ * Sandbase bills every model from one account balance, and the `:free` suffix
+ * is currently just an alias — its page 404s on the site and it 402s the same
+ * way as the paid ids, so it buys nothing on its own. What it is useful for is
+ * as a LAST resort: if a paid model is refused (out of credit, deprecated,
+ * rate-limited, renamed) the request retries on the next id instead of dying.
+ *
+ * Order is cheapest-and-fastest first for the fast tiers, deepest first for the
+ * reasoning tiers, with the free alias at the end of both.
+ */
+const CHAINS: Record<"fast" | "reason", string[]> = {
+  fast: dedupe([
+    process.env.SANDBASE_FAST_MODEL,
+    "deepseek/deepseek-v4.1-flash",
+    "deepseek/deepseek-v4-flash",
+    "deepseek/deepseek-chat",
+    "deepseek/deepseek-v4.1-flash:free",
+  ]),
+  reason: dedupe([
+    process.env.SANDBASE_REASON_MODEL,
+    "deepseek/deepseek-v4-pro",
+    "deepseek/deepseek-v4.1-flash",
+    "deepseek/deepseek-v4-flash",
+    "deepseek/deepseek-v4.1-flash:free",
+  ]),
+};
+
+function dedupe(list: (string | undefined)[]): string[] {
+  return [...new Set(list.filter((x): x is string => !!x && x.trim().length > 0))];
+}
+
+/**
+ * Call the provider, walking the fallback chain on a model-level refusal.
+ * Only 402/404/429/503 (model unavailable) advance the chain; other errors are
+ * real problems and bubble straight up.
+ */
+async function withFallback<T>(
+  chain: string[],
+  call: (model: string) => Promise<T>
+): Promise<{ result: T; model: string }> {
+  let lastErr: unknown;
+  for (const model of chain) {
+    try {
+      return { result: await call(model), model };
+    } catch (e) {
+      lastErr = e;
+      const status = (e as { status?: number }).status ?? 0;
+      const msg = e instanceof Error ? e.message : String(e);
+      const retryable = status === 402 || status === 404 || status === 429 || status === 503
+        || /insufficient credit|model.*(not found|unavailable|deprecated)/i.test(msg);
+      if (!retryable) throw e;
+      console.warn(`model ${model} unavailable (${status || msg.slice(0, 40)}), trying next`);
+    }
+  }
+  throw lastErr;
+}
+
+/*
  * PERSONA — deliberately short.
  *
  * A long persona full of "always say yes" hype was making the model treat every
@@ -468,9 +527,19 @@ export async function POST(req: NextRequest) {
     const trimmed = messages.slice(-limit);
 
     const hasImages = trimmed.some((m) => m.images && m.images.length > 0);
-    const model = hasImages
-      ? process.env.SANDBASE_VISION_MODEL || "deepseek/deepseek-v4-flash-vision-exp"
-      : preset.model;
+    /*
+     * Vision models first when an image is attached, then the normal chain as a
+     * safety net. A text-only call walks the fast/reason chain for its tier.
+     */
+    const isReasoning = (power ?? "high") === "high" || (power ?? "high") === "max";
+    const chain = hasImages
+      ? dedupe([
+          process.env.SANDBASE_VISION_MODEL,
+          "deepseek/deepseek-v4-flash-vision-exp",
+          ...CHAINS.fast,
+        ])
+      : CHAINS[isReasoning ? "reason" : "fast"];
+    const model = chain[0];
 
     /*
      * The model's training cutoff makes it think it is still ~2023 when asked
@@ -668,23 +737,27 @@ ${PERSONA}`;
           attempt === 0
             ? params.messages
             : [...params.messages, { role: "assistant" as const, content: PRE[attempt - 1] }];
-        /* Same transient-failure retry as the streaming path. */
-        const res = await (async () => {
-          for (let n = 0; ; n++) {
-            try {
-              return await client.chat.completions.create({
-                ...params,
-                messages: msgs,
-                temperature: Math.min(params.temperature + attempt * 0.06, 1.2),
-                stream: false,
-              });
-            } catch (e) {
-              const m = e instanceof Error ? e.message : String(e);
-              if (n >= 1 || !/insufficient credit|rate.?limit|429|50[0-9]|ECONNRESET|ETIMEDOUT|fetch failed/i.test(m)) throw e;
-              await new Promise((r) => setTimeout(r, 700));
+        /* Same chain walk + transient retry as the streaming path. */
+        const res = (
+          await withFallback(chain, async (m) => {
+            for (let n = 0; ; n++) {
+              try {
+                return await client.chat.completions.create({
+                  ...params,
+                  model: m,
+                  messages: msgs,
+                  temperature: Math.min(params.temperature + attempt * 0.06, 1.2),
+                  stream: false,
+                });
+              } catch (e) {
+                const msg = e instanceof Error ? e.message : String(e);
+                const transient = /ECONNRESET|ETIMEDOUT|fetch failed|50[0-9]/i.test(msg);
+                if (n >= 1 || !transient) throw e;
+                await new Promise((r) => setTimeout(r, 600));
+              }
             }
-          }
-        })();
+          })
+        ).result;
         const tail = res.choices[0]?.message?.content ?? "";
         const clean = trimTail(stripHedges(attempt === 0 ? tail : PRE[attempt - 1] + tail));
         const sc = score(clean);
@@ -719,17 +792,24 @@ ${PERSONA}`;
      * or a socket reset used to end the whole request. Two attempts, short
      * backoff, then the catch block refunds and explains.
      */
+    /*
+     * One attempt per model in the chain. A transient blip on the SAME model
+     * gets one retry first, so a dropped socket does not burn the chain.
+     */
     const callStream = async () => {
-      for (let n = 0; ; n++) {
-        try {
-          return await client.chat.completions.create({ ...params, stream: true });
-        } catch (e) {
-          const m = e instanceof Error ? e.message : String(e);
-          const retryable = /insufficient credit|rate.?limit|429|50[0-9]|ECONNRESET|ETIMEDOUT|fetch failed/i.test(m);
-          if (n >= 1 || !retryable) throw e;
-          await new Promise((r) => setTimeout(r, 700));
+      const { result } = await withFallback(chain, async (m) => {
+        for (let n = 0; ; n++) {
+          try {
+            return await client.chat.completions.create({ ...params, model: m, stream: true });
+          } catch (e) {
+            const msg = e instanceof Error ? e.message : String(e);
+            const transient = /ECONNRESET|ETIMEDOUT|fetch failed|50[0-9]/i.test(msg);
+            if (n >= 1 || !transient) throw e;
+            await new Promise((r) => setTimeout(r, 600));
+          }
         }
-      }
+      });
+      return result;
     };
 
     let upstream = await callStream();

@@ -30,10 +30,10 @@ export const POWER_PRESETS: Record<Power, {
   /** Which model family it runs (display only). */
   model: string;
 }> = {
-  light: { label: "Light", hint: "Quick, tight answers", price: 5_000, model: "v4-flash" },
-  medium: { label: "Medium", hint: "Balanced detail", price: 15_000, model: "v4-flash" },
-  high: { label: "High", hint: "Thinks first, then writes", price: 40_000, model: "v4-pro" },
-  max: { label: "Max", hint: "Deep reasoning, longest", price: 75_000, model: "v4-pro" },
+  light: { label: "Light", hint: "Quick, tight answers", price: 100, model: "v4-flash" },
+  medium: { label: "Medium", hint: "Balanced detail", price: 250, model: "v4-flash" },
+  high: { label: "High", hint: "Thinks first, then writes", price: 600, model: "v4-pro" },
+  max: { label: "Max", hint: "Deep reasoning, longest", price: 1_200, model: "v4-pro" },
 };
 
 const PREFIX = "aeza_settings_";

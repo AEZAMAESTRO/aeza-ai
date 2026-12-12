@@ -97,7 +97,11 @@ const DATA = env.AEZA_DATA_DIR || path.join(ROOT, "data");
 const KEYS = path.join(DATA, "keys");
 fs.mkdirSync(KEYS, { recursive: true });
 
-const PRICES = { light: 5000, medium: 15000, high: 40000, max: 75000 };
+/*
+ * Mirrors PRICES in src/server/tokens.ts. 1,000,000 A$ ≈ $1 of real model
+ * spend, so these are small numbers on purpose — see the note there.
+ */
+const PRICES = { light: 100, medium: 250, high: 600, max: 1200 };
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const block = () => Array.from({ length: 4 }, () => ALPHABET[Math.floor(Math.random() * ALPHABET.length)]).join("");
 const newKey = () => `AEZA-${block()}-${block()}`;
