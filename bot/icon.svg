@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="face" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#3a2417"/>
+      <stop offset="55%" stop-color="#26160e"/>
+      <stop offset="100%" stop-color="#150c07"/>
+    </linearGradient>
+    <linearGradient id="letter" x1="0.5" y1="0" x2="0.5" y2="1">
+      <stop offset="0%" stop-color="#ffd9a3"/>
+      <stop offset="45%" stop-color="#e2a660"/>
+      <stop offset="100%" stop-color="#b06f33"/>
+    </linearGradient>
+    <linearGradient id="ridge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#c78a4e" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#7a4f28" stop-opacity="0.16"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="38%" r="55%">
+      <stop offset="0%" stop-color="#ffb968" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#ffb968" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="19" fill="url(#face)"/>
+  <circle cx="32" cy="27" r="24" fill="url(#glow)"/>
+  <path d="M0 50 L11 50 L20 40 L35 40 L41 45 L48 51 L64 49 L64 64 L0 64 Z" fill="url(#ridge)"/>
+  <path d="M32 15 L47 49 L39.5 49 L32 30.5 L24.5 49 L17 49 Z" fill="url(#letter)"/>
+  <path d="M27.4 41.5 L36.6 41.5 L32 29.5 Z" fill="url(#face)"/>
+  <rect x="25.6" y="37.4" width="12.8" height="3.1" rx="1.2" fill="url(#letter)"/>
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="18.25" fill="none" stroke="#e5b078" stroke-opacity="0.22" stroke-width="1.5"/>
+</svg>

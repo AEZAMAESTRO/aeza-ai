@@ -39,3 +39,13 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# runtime
+bot.log
+bot.err.log
+all.log
+all.err.log
+work_audit*.log
+
+# local key store (real keys live on the server's disk)
+/data/

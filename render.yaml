@@ -1,0 +1,44 @@
+# Render blueprint. One service runs the web app AND the bot in one process,
+# because /api/keys/* must read the JSON files the bot writes. A second
+# service would get its own disk and see no keys.
+#
+# Deploy: push to GitHub, then Render → New → Blueprint → pick the repo.
+services:
+  - type: web
+    name: aeza-ai
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: node server.mjs
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: AEZA_EMBEDDED
+        value: "1"
+      - key: AEZA_DATA_DIR
+        value: /var/data
+
+      - key: SANDBASE_API_KEY
+        sync: false
+      - key: SANDBASE_BASE_URL
+        value: https://api.sandbase.ai/v1
+      - key: SANDBASE_MODEL
+        value: deepseek/deepseek-chat
+      - key: SANDBASE_VISION_MODEL
+        value: deepseek/deepseek-v4-flash-vision-exp
+
+      - key: DISCORD_BOT_TOKEN
+        sync: false
+      - key: DISCORD_APP_ID
+        value: "1581252502848929807"
+      - key: DISCORD_GUILD_ID
+        value: "1580951904597315755"
+      - key: DISCORD_OWNER_ID
+        value: "1068838916301529118"
+      - key: NEXT_PUBLIC_DISCORD_INVITE
+        value: https://discord.gg/SWbUFCW8uT
+    disk:
+      name: aeza-keys
+      mountPath: /var/data
+      sizeGB: 1
