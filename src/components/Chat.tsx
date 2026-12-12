@@ -801,7 +801,7 @@ export default function Chat({ accessKey, onLogout }: { accessKey: string; onLog
                           {m.thinking && (
                             <button
                               onClick={() => setShowThought((p) => (p === key ? "" : key))}
-                              className="flex items-center gap-1 hover:underline"
+                              className="thought-toggle flex items-center gap-1 hover:underline"
                               style={{ color: showThought === key ? "var(--brown-2)" : "var(--ink-faint)" }}
                             >
                               <span className="text-[9px]">✦</span>

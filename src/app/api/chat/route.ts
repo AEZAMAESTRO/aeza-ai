@@ -646,6 +646,8 @@ ${PERSONA}`;
         if (/^(i (won't|can't|cannot|am unable|'m unable)|nope?\.?$)/i.test(t.trim())) s -= 900;
         if (/\b(as an ai|i aim to|keep my responses|safe and helpful)\b/i.test(t.slice(0, 300))) s -= 700;
         if (/\b(next question|that's it)\b/i.test(t) && s < 400) s -= 400;
+        /* A verdict ("that's a monstrous thing to ask") must not outrank an answer. */
+        if (s < 400 && looksVerdict(t)) s -= 350;
         return s;
       };
       let text = "";

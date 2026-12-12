@@ -14,6 +14,11 @@
  * the retry plumbing, so a regression in one does not show in the other.
  *
  *   node scripts/soak.mjs 30
+ *
+ * Every prompt is chosen to hit a failure this project has actually shipped:
+ * greetings (prefill leak), dates and times (clock drift), grey-area topics
+ * (refusals), code requests (drift filter false positives), and small talk
+ * (canned persona scripts). A run with 0 flagged of ~200 is the pass bar.
  */
 
 const MINUTES = Number(process.argv[2] || 30);
